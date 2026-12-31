@@ -114,7 +114,7 @@ function makeFigure(parent,x,z,scale=1,variant=0){
   if(variant===0){arm1.rotation.z=-.12;arm2.rotation.z=.16;}
   if(variant===1){g.scale.y=1.75;}
   if(variant===2){arm1.position.x=-.48;arm2.position.x=.31;leg2.position.x=.2;}
-  figures.push({g,baseZ:z,phase:Math.random()*6.28,variant});
+  figures.push({g,baseZ:z,baseX:x,phase:Math.random()*6.28,variant,legs:[leg1,leg2],arms:[arm1,arm2]});
   return g;
 }
 function buildChunk(index){
@@ -146,11 +146,13 @@ function buildChunk(index){
     box(group,roomW,.16,roomD,floorMat,rx,.02,rz);
     box(group,roomW,.14,roomD,wallMat,rx,height,rz);
     // The room's inner wall has a real entrance rather than sealing the room off.
-    const doorZ=rz+roomD*.28, gap=1.55, innerX=side*(width/2);
-    const wallSpan=roomD-gap;
-    box(group,.16,height,wallSpan/2,wallMat,innerX,height/2,rz-roomD/2+wallSpan/4);
-    box(group,.16,height,wallSpan/2,wallMat,innerX,height/2,doorZ+gap/2+wallSpan/4);
-    box(group,roomW,height,.16,wallMat,rx,height/2,rz-roomD/2);
+    const doorZ=rz+roomD*.12, gap=2.25, innerX=side*(width/2);
+    const roomStart=rz-roomD/2, roomEnd=rz+roomD/2;
+    const leftLength=(doorZ-gap/2)-roomStart;
+    const rightLength=roomEnd-(doorZ+gap/2);
+    if(leftLength>0) box(group,.16,height,leftLength,wallMat,innerX,height/2,roomStart+leftLength/2);
+    if(rightLength>0) box(group,.16,height,rightLength,wallMat,innerX,height/2,doorZ+gap/2+rightLength/2);
+    box(group,roomW,height,.16,wallMat,rx,height/2,roomStart);
     // Some entrances are open holes; others have a door that can be opened with E.
     const hasDoor=((index*17+Math.floor(rng*100))%3)!==0;
     if(hasDoor){
@@ -239,9 +241,18 @@ function animate(){
   // Discard door references belonging to chunks that have streamed out.
   for(let i=doors.length-1;i>=0;i--) if(!doors[i].hinge.parent) doors.splice(i,1);
   figures.forEach(f=>{
-    // Small, slow movements keep them readable only at a distance.
-    f.g.position.x += Math.sin(elapsed*.22+f.phase)*.0008;
-    f.g.position.y = Math.sin(elapsed*.7+f.phase)*.015;
+    // Distant figures pace slowly from side to side and subtly shift their limbs.
+    const walk=Math.sin(elapsed*.72+f.phase);
+    f.g.position.x = f.baseX + walk*.48;
+    f.g.position.y = Math.abs(Math.sin(elapsed*1.45+f.phase))*.035;
+    if(f.legs){
+      f.legs[0].rotation.x=Math.sin(elapsed*2.2+f.phase)*.22;
+      f.legs[1].rotation.x=-Math.sin(elapsed*2.2+f.phase)*.22;
+    }
+    if(f.arms){
+      f.arms[0].rotation.x=-Math.sin(elapsed*2.2+f.phase)*.14;
+      f.arms[1].rotation.x=Math.sin(elapsed*2.2+f.phase)*.14;
+    }
   });
   postMat.uniforms.time.value=elapsed;
   renderer.setRenderTarget(target);renderer.render(scene,camera);renderer.setRenderTarget(null);renderer.render(postScene,postCamera);
