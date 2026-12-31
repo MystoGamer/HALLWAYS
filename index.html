@@ -70,29 +70,43 @@ const postMat=new THREE.ShaderMaterial({
 });
 postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),postMat));
 
-// Subtle procedural textures for painted drywall, carpet and ceiling panels.
-function makeSurfaceTexture(base,variation,repeatX,repeatY){
-  const c=document.createElement('canvas');c.width=256;c.height=256;
-  const ctx=c.getContext('2d');ctx.fillStyle=base;ctx.fillRect(0,0,256,256);
-  for(let i=0;i<15000;i++){
-    const v=Math.floor(Math.random()*variation)-Math.floor(variation/2);
-    const alpha=Math.abs(v)/220;
-    ctx.fillStyle=v<0?'rgba(0,0,0,'+alpha+')':'rgba(255,255,255,'+alpha+')';
-    ctx.fillRect(Math.random()*256,Math.random()*256,1,1);
+// Higher-resolution procedural materials with subtle wear and realistic surface variation.
+function makeSurfaceTexture(base,variation,repeatX,repeatY,kind='noise'){
+  const c=document.createElement('canvas');c.width=1024;c.height=1024;
+  const ctx=c.getContext('2d');ctx.fillStyle=base;ctx.fillRect(0,0,1024,1024);
+  if(kind==='wallpaper'){
+    for(let x=0;x<1024;x+=42){ctx.fillStyle='rgba(70,65,55,.035)';ctx.fillRect(x,0,2,1024);}
+    for(let y=0;y<1024;y+=64){ctx.fillStyle='rgba(255,255,255,.025)';ctx.fillRect(0,y,1024,1);}
   }
-  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(repeatX,repeatY);t.colorSpace=THREE.SRGBColorSpace;return t;
+  if(kind==='carpet'){
+    for(let y=0;y<1024;y+=4){ctx.fillStyle='rgba(20,20,20,.055)';ctx.fillRect(0,y,1024,1);}
+    for(let x=0;x<1024;x+=5){ctx.fillStyle='rgba(255,255,255,.035)';ctx.fillRect(x,0,1,1024);}
+  }
+  for(let i=0;i<65000;i++){
+    const v=Math.floor(Math.random()*variation)-Math.floor(variation/2),alpha=Math.abs(v)/260;
+    ctx.fillStyle=v<0?'rgba(0,0,0,'+alpha+')':'rgba(255,255,255,'+alpha+')';
+    const x=Math.random()*1024,y=Math.random()*1024;
+    ctx.fillRect(x,y,Math.random()<.92?1:2,Math.random()<.92?1:2);
+  }
+  if(kind==='wallpaper'){
+    for(let i=0;i<45;i++){const x=Math.random()*1024,y=Math.random()*1024;ctx.fillStyle='rgba(100,88,70,.035)';ctx.beginPath();ctx.ellipse(x,y,12+Math.random()*30,4+Math.random()*12,Math.random(),0,Math.PI*2);ctx.fill();}
+  }
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(repeatX,repeatY);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=renderer.capabilities.getMaxAnisotropy();return t;
 }
-const wallTexture=makeSurfaceTexture('#d5d3cc',10,2,1);
-const carpetTexture=makeSurfaceTexture('#77766f',18,3,3);
-const ceilingTexture=makeSurfaceTexture('#e5e3dc',5,2,2);
+const wallTexture=makeSurfaceTexture('#d4d1c9',14,2,1,'wallpaper');
+const carpetTexture=makeSurfaceTexture('#77756f',24,3,3,'carpet');
+const ceilingTexture=makeSurfaceTexture('#e4e2dc',8,2,2);
+const woodTexture=makeSurfaceTexture('#786b59',20,1,2);
+const fabricTexture=makeSurfaceTexture('#77746d',18,2,2,'carpet');
 const mats={
   floor:new THREE.MeshStandardMaterial({color:0xffffff,map:carpetTexture,roughness:1}),
-  wall:new THREE.MeshStandardMaterial({color:0xffffff,map:wallTexture,roughness:.96}),
+  wall:new THREE.MeshStandardMaterial({color:0xffffff,map:wallTexture,roughness:.98}),
   ceiling:new THREE.MeshStandardMaterial({color:0xffffff,map:ceilingTexture,roughness:1}),
-  trim:new THREE.MeshStandardMaterial({color:0x77766f,roughness:.85}),
-  door:new THREE.MeshStandardMaterial({color:0x77766f,roughness:.9}),
-  furniture:new THREE.MeshStandardMaterial({color:0x77746d,roughness:.9}),
-  light:new THREE.MeshBasicMaterial({color:0xfff7e8})
+  trim:new THREE.MeshStandardMaterial({color:0x8b8981,roughness:.9}),
+  door:new THREE.MeshStandardMaterial({color:0xffffff,map:woodTexture,roughness:.82}),
+  furniture:new THREE.MeshStandardMaterial({color:0xffffff,map:woodTexture,roughness:.8}),
+  fabric:new THREE.MeshStandardMaterial({color:0xffffff,map:fabricTexture,roughness:1}),
+  light:new THREE.MeshBasicMaterial({color:0xfff8e9})
 };
 const hemi=new THREE.HemisphereLight(0xf5f3ed,0x625f58,1.2);scene.add(hemi);
 const ambient=new THREE.AmbientLight(0xf2eee5,.32);scene.add(ambient);
@@ -109,14 +123,46 @@ function hash2(x,z,k=0){let n=Math.imul(x|0,374761393)+Math.imul(z|0,668265263)+
 function rngFor(x,z){let s=hash2(x,z,91)||1;return ()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};}
 function sectionConnections(sx,sz){const rnd=rngFor(sx,sz),links=new Set(),cells=[[1,1]],seen=new Set(['1,1']);while(cells.length){const [x,z]=cells[cells.length-1],opts=[[x+1,z,'E'],[x-1,z,'W'],[x,z+1,'S'],[x,z-1,'N']].filter(([nx,nz])=>nx>=0&&nx<3&&nz>=0&&nz<3&&!seen.has(nx+','+nz));if(!opts.length){cells.pop();continue;}const [nx,nz,dir]=opts[Math.floor(rnd()*opts.length)];seen.add(nx+','+nz);cells.push([nx,nz]);links.add(x+','+z+','+dir);}for(let z=0;z<3;z++)for(let x=0;x<3;x++){if(x<2&&rnd()<.28)links.add(x+','+z+',E');if(z<2&&rnd()<.28)links.add(x+','+z+',S');}return links;}
 function hasLink(links,sx,sz,x,z,dir){if(dir==='E')return x<2?links.has(x+','+z+',E'):hash2(sx,sz,100+z)>0x99999999;if(dir==='S')return z<2?links.has(x+','+z+',S'):hash2(sx,sz,200+x)>0x99999999;if(dir==='W')return x>0?links.has((x-1)+','+z+',E'):hash2(sx-1,sz,100+z)>0x99999999;if(dir==='N')return z>0?links.has(x+','+(z-1)+',S'):hash2(sx,sz-1,200+x)>0x99999999;return false;}
-function addWall(parent,vertical,cx,cz,opening,mat,height){const span=cellSize,door=3.2;const add=(w,h,d,x,y,z)=>{const wall=box(parent,w,h,d,mat,x,y,z);collisionWalls.push(wall);};if(!opening){if(vertical)add(.18,height,span,cx,height/2,cz);else add(span,height,.18,cx,height/2,cz);return;}const side=(span-door)/2;if(vertical){add(.18,height,side,cx,height/2,cz-span/2+side/2);add(.18,height,side,cx,height/2,cz+span/2-side/2);}else{add(side,height,.18,cx-span/2+side/2,height/2,cz);add(side,height,.18,cx+span/2-side/2,height/2,cz);}}
+function addWall(parent,vertical,cx,cz,opening,mat,height,closedDoor=false){const span=cellSize,gap=3.2;const add=(w,h,d,x,y,z,m=mat,collide=true)=>{const mesh=box(parent,w,h,d,m,x,y,z);if(collide)collisionWalls.push(mesh);return mesh;};if(!opening){if(vertical)add(.18,height,span,cx,height/2,cz);else add(span,height,.18,cx,height/2,cz);return;}const side=(span-gap)/2;if(vertical){add(.18,height,side,cx,height/2,cz-span/2+side/2);add(.18,height,side,cx,height/2,cz+span/2-side/2);}else{add(side,height,.18,cx-span/2+side/2,height/2,cz);add(side,height,.18,cx+span/2-side/2,height/2,cz);}if(closedDoor){const dmat=mats.door,dh=2.28,dw=2.82;if(vertical){add(.12,dh,dw,cx,dh/2,cz,dmat);add(.2,.12,3.35,cx,dh+.06,cz,mats.trim,false);}else{add(dw,dh,.12,cx,dh/2,cz,dmat);add(3.35,.12,.2,cx,dh+.06,cz,mats.trim,false);}}}
+function addTornWallpaper(parent,x,y,z,vertical,seed){
+  const rng=rngFor(seed,seed+17),shape=new THREE.Shape();
+  shape.moveTo(-.72,-.48);shape.lineTo(.52,-.52);shape.lineTo(.68,-.22);shape.lineTo(.42,.05);shape.lineTo(.7,.38);shape.lineTo(.1,.5);shape.lineTo(-.58,.34);shape.lineTo(-.7,.02);shape.close();
+  const mesh=new THREE.Mesh(new THREE.ShapeGeometry(shape),new THREE.MeshStandardMaterial({color:0xb7b1a4,roughness:1,side:THREE.DoubleSide}));
+  mesh.position.set(x,y,z);if(vertical)mesh.rotation.y=Math.PI/2;mesh.scale.set(.8+rng()*.5,.65+rng()*.45,1);parent.add(mesh);
+  const under=new THREE.Mesh(new THREE.ShapeGeometry(shape),new THREE.MeshStandardMaterial({color:0x8f897d,roughness:1,side:THREE.DoubleSide}));
+  under.position.copy(mesh.position);under.position.z+=vertical?.015:.015;under.position.x+=vertical?.015:0;under.scale.copy(mesh.scale).multiplyScalar(.88);parent.add(under);
+}
+function addShelf(parent,x,z,rotation=0){
+  const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=rotation;parent.add(g);
+  const wood=mats.furniture;box(g,1.55,2.05,.12,wood,0,1.03,0);
+  for(const px of [-.72,.72])box(g,.09,2.05,.42,wood,px,1.03,0);
+  for(const y of [.18,.68,1.18,1.68,2.02])box(g,1.5,.07,.42,wood,0,y,0);
+  const bookMats=[0x766b60,0x59615e,0x8a7c6b,0x6e625c,0x9b927f].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.9}));
+  for(let shelf=0;shelf<4;shelf++){let px=-.57;while(px<.55){const w=.09+Math.random()*.13,h=.23+Math.random()*.18;const book=box(g,w,h,.25,bookMats[Math.floor(Math.random()*bookMats.length)],px+w/2,.23+shelf*.5+h/2,.01);book.rotation.z=(Math.random()-.5)*.07;px+=w+.025;}}
+}
+function addCouch(parent,x,z,rotation=0){
+  const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=rotation;parent.add(g);
+  const fabric=mats.fabric,wood=mats.furniture;
+  box(g,2.05,.28,.82,fabric,0,.48,0);box(g,2.05,.78,.22,fabric,0,.91,-.31);
+  for(const side of [-1,1]){box(g,.24,.55,.84,fabric,side*.91,.66,0);box(g,.12,.18,.12,wood,side*.78,.09,.24);box(g,.12,.18,.12,wood,side*.78,.09,-.24);}
+  box(g,.78,.18,.55,new THREE.MeshStandardMaterial({color:0x969187,roughness:1}),-.43,.72,.03);
+  box(g,.78,.18,.55,new THREE.MeshStandardMaterial({color:0x88847b,roughness:1}),.43,.72,.03);
+}
+function addRoomDetails(group,cx,cz,height,seed){
+  const n=hash2(seed,seed+3,71)%100;
+  if(n<17){addShelf(group,cx+(n%2?2.75:-2.75),cz,(n%2)?Math.PI/2:0);}
+  else if(n<30){addCouch(group,cx+(n%2?2.5:-2.5),cz,(n%2)?Math.PI/2:0);}
+  if(n%7===0){const side=n%2?1:-1;addTornWallpaper(group,cx+side*3.89,1.9,cz+(n%3-1)*1.7,true,seed);}
+  // Skirting boards make the wall-floor junction read like a real interior.
+  for(const side of [-1,1])box(group,.08,.12,7.7,mats.trim,cx+side*3.88,.13,cz);
+}
 function buildSection(sx,sz){const key=sx+','+sz;if(sectionMap.has(key))return;const group=new THREE.Group();group.position.set(sx*sectionSize,0,sz*sectionSize);scene.add(group);sectionMap.set(key,group);const depth=-group.position.z, q=zoneAt(depth),lower=q==='LOWER',upper=q==='UPPER',height=upper?5.2:lower?2.65:3.3;const wallMat=lower?new THREE.MeshStandardMaterial({color:0xb8b5ac,map:wallTexture,roughness:.97}):upper?new THREE.MeshStandardMaterial({color:0xe0ded7,map:wallTexture,roughness:.97}):mats.wall;const floorMat=lower?new THREE.MeshStandardMaterial({color:0x66645e,map:carpetTexture,roughness:1}):upper?new THREE.MeshStandardMaterial({color:0x89877f,map:carpetTexture,roughness:1}):mats.floor;const links=sectionConnections(sx,sz);
 for(let z=0;z<3;z++)for(let x=0;x<3;x++){const cx=(x-1)*cellSize,cz=(z-1)*cellSize;box(group,cellSize,.18,cellSize,floorMat,cx,0,cz);box(group,cellSize,.15,cellSize,lower?wallMat:upper?new THREE.MeshStandardMaterial({color:0xf0eee8,map:ceilingTexture,roughness:1}):mats.ceiling,cx,height,cz);
-addWall(group,true,cx+cellSize/2,cz,hasLink(links,sx,sz,x,z,'E'),wallMat,height);
-addWall(group,false,cx,cz+cellSize/2,hasLink(links,sx,sz,x,z,'S'),wallMat,height);
-if(x===0)addWall(group,true,cx-cellSize/2,cz,hasLink(links,sx,sz,x,z,'W'),wallMat,height);
-if(z===0)addWall(group,false,cx,cz-cellSize/2,hasLink(links,sx,sz,x,z,'N'),wallMat,height);
-if((hash2(sx*3+x,sz*3+z,33)%5)===0){const lamp=box(group,.85,.045,1.8,mats.light,cx,height-.08,cz);const light=new THREE.PointLight(lower?0xe1e2e5:0xfff3dc,lower?.42:upper?.7:.55,lower?7:12,2);light.position.set(cx,height-.2,cz);group.add(light);}
+addWall(group,true,cx+cellSize/2,cz,hasLink(links,sx,sz,x,z,'E'),wallMat,height,hash2(sx*3+x,sz*3+z,51)%5===0);
+addWall(group,false,cx,cz+cellSize/2,hasLink(links,sx,sz,x,z,'S'),wallMat,height,hash2(sx*3+x,sz*3+z,52)%5===0);
+if(x===0)addWall(group,true,cx-cellSize/2,cz,hasLink(links,sx,sz,x,z,'W'),wallMat,height,hash2(sx*3+x,sz*3+z,53)%5===0);
+if(z===0)addWall(group,false,cx,cz-cellSize/2,hasLink(links,sx,sz,x,z,'N'),wallMat,height,hash2(sx*3+x,sz*3+z,54)%5===0);
+addRoomDetails(group,cx,cz,height,hash2(sx*3+x,sz*3+z,61));\nif((hash2(sx*3+x,sz*3+z,33)%5)===0){const lamp=box(group,.85,.045,1.8,mats.light,cx,height-.08,cz);const light=new THREE.PointLight(lower?0xe1e2e5:0xfff3dc,lower?.42:upper?.7:.55,lower?7:12,2);light.position.set(cx,height-.2,cz);group.add(light);}
 }
 if(hash2(sx,sz,42)%4===0){const fx=(hash2(sx,sz,43)%3-1)*cellSize*.65,fz=(hash2(sx,sz,44)%3-1)*cellSize*.65;makeFigure(group,fx,fz,upper?.9:1,hash2(sx,sz,45)%3);}
 }
