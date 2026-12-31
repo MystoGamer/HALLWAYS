@@ -85,7 +85,9 @@ const ambient=new THREE.AmbientLight(0xffffff,.25);scene.add(ambient);
 
 const chunkLength=18, chunkMap=new Map();
 let nextChunk=0, worldDepth=0, elapsed=0, zone='MIDDLE';
-const figures=[];\nconst doors=[];\nlet doorHint='';
+const figures=[];
+const doors=[];
+let doorHint='';
 function box(parent,w,h,d,mat,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);parent.add(m);return m;}
 function zoneAt(z){
   if(z < -125) return 'UPPER';
