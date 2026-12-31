@@ -242,11 +242,18 @@ function animate(){
     if(velocity.lengthSq()>0){
       velocity.normalize().multiplyScalar(speed*dt);
       const raycaster=new THREE.Raycaster();
-      const origin=camera.position.clone();origin.y=1.0;
-      raycaster.set(origin,velocity.clone().normalize());
-      const hits=raycaster.intersectObjects(scene.children,true);
-      const wallHit=hits.find(hit=>hit.object.isMesh && hit.distance<velocity.length()+.42);
-      if(!wallHit) camera.position.add(velocity);
+      const direction=velocity.clone().normalize();
+      const offsets=[[-.24,0],[.24,0],[0,-.24],[0,.24],[0,0]];
+      let blocked=false;
+      for(const [ox,oz] of offsets){
+        const origin=camera.position.clone().add(new THREE.Vector3(ox,1.0,oz));
+        raycaster.set(origin,direction);
+        const hits=raycaster.intersectObjects(scene.children,true);
+        if(hits.some(hit=>hit.object.isMesh && hit.distance<velocity.length()+.38)){
+          blocked=true;break;
+        }
+      }
+      if(!blocked) camera.position.add(velocity);
     }
     camera.position.y=1.65;
     camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;
