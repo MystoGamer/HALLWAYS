@@ -125,26 +125,30 @@ function buildChunk(index){
   const floorMat=lower?new THREE.MeshStandardMaterial({color:0x444748,roughness:1}):upper?new THREE.MeshStandardMaterial({color:0xb8b8b2,roughness:1}):mats.floor;
   const width=upper?8:lower?4.6:5.6;
   const height=upper?5.2:lower?2.65:3.3;
-  const branchZ=-chunkLength*.55, branchWidth=3.6;
-  const hasLeft=index%3!==1, hasRight=index%3!==0;
+  const branchZ=-chunkLength*.55, branchWidth=4.2;
+  // Every other segment becomes a real cross-intersection: both side walls
+  // open into a continuous perpendicular corridor that can be walked across.
+  const hasCross=index%2===1;
   box(group,width,.18,chunkLength,floorMat,0,0,-chunkLength/2);
   box(group,width,.15,chunkLength,lower?wallMat:mats.ceiling,0,height,-chunkLength/2);
   for(const side of [-1,1]){
-    const hasBranch=side<0?hasLeft:hasRight, wallX=side*width/2;
-    if(hasBranch){
+    const wallX=side*width/2;
+    if(hasCross){
       const start=branchZ-branchWidth/2, end=branchZ+branchWidth/2;
       const lenA=Math.max(0,-start), lenB=Math.max(0,chunkLength+end);
       if(lenA>.01)box(group,.18,height,lenA,wallMat,wallX,height/2,-lenA/2);
       if(lenB>.01)box(group,.18,height,lenB,wallMat,wallX,height/2,end-lenB/2);
-      const reach=9, cx=side*(width/2+reach/2);
-      box(group,reach,.18,branchWidth,floorMat,cx,.02,branchZ);
-      box(group,reach,.15,branchWidth,lower?wallMat:mats.ceiling,cx,height,branchZ);
-      box(group,.18,height,branchWidth,wallMat,side*(width/2+reach),height/2,branchZ);
-      box(group,reach,height,.16,wallMat,cx,height/2,branchZ-branchWidth/2);
-      box(group,reach,height,.16,wallMat,cx,height/2,branchZ+branchWidth/2);
-    }else box(group,.18,height,chunkLength,wallMat,wallX,height/2,-chunkLength/2);
+    }else{
+      box(group,.18,height,chunkLength,wallMat,wallX,height/2,-chunkLength/2);
+    }
   }
-  if(index%3===2)box(group,width+3.5,.18,4.2,floorMat,0,.025,branchZ);
+  if(hasCross){
+    const crossLength=30, crossCenter=0;
+    box(group,crossLength,.18,branchWidth,floorMat,crossCenter,.02,branchZ);
+    box(group,crossLength,.15,branchWidth,lower?wallMat:mats.ceiling,crossCenter,height,branchZ);
+    box(group,crossLength,height,.16,wallMat,crossCenter,height/2,branchZ-branchWidth/2);
+    box(group,crossLength,height,.16,wallMat,crossCenter,height/2,branchZ+branchWidth/2);
+  }
   const lightCount=lower?1:upper?3:2;
   for(let i=0;i<lightCount;i++){
     const lx=(i-(lightCount-1)/2)*1.65;
@@ -212,7 +216,7 @@ function animate(){
     f.g.position.y=Math.abs(Math.sin(elapsed*1.45+f.phase))*.025;
     const fp=f.g.getWorldPosition(new THREE.Vector3());
     const distance=Math.hypot(fp.x-camera.position.x,fp.z-camera.position.z);
-    f.material.opacity=THREE.MathUtils.clamp((distance-7)/25,0.015,0.72);
+    f.material.opacity=THREE.MathUtils.clamp((distance-24)/46,0.008,0.34);
     f.legs[0].rotation.x=Math.sin(elapsed*2.2+f.phase)*.18;
     f.legs[1].rotation.x=-Math.sin(elapsed*2.2+f.phase)*.18;
     f.arms[0].rotation.x=-Math.sin(elapsed*2.2+f.phase)*.12;
