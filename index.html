@@ -127,12 +127,25 @@ function buildChunk(index){
   const floorMat=lower?new THREE.MeshStandardMaterial({color:0x444748,roughness:1}):upper?new THREE.MeshStandardMaterial({color:0xb8b8b2,roughness:1}):mats.floor;
   const width= (upper?8:lower?4.6:5.6);
   const height=upper?5.2:lower?2.65:3.3;
+  const rng=(index*9301+49297)%233280/233280;
+  const hasSideRoom=rng>.22;
+  const side=rng>.58?1:-1;
+  const roomW=upper?8:6.5, roomD=10, rz=-chunkLength*.55;
+  const doorZ=rz+roomD*.12, gap=2.25;
   box(group,width,.18,chunkLength,floorMat,0,0,-chunkLength/2);
   box(group,width,.15,chunkLength,lower?wallMat:mats.ceiling,0,height,-chunkLength/2);
-  box(group,.18,height,chunkLength,wallMat,-width/2,height/2,-chunkLength/2);
-  box(group,.18,height,chunkLength,wallMat,width/2,height/2,-chunkLength/2);
+  // Leave a real gap in the corridor wall where the side-room entrance connects.
+  for(const wallSide of [-1,1]){
+    if(hasSideRoom && wallSide===side){
+      const a=doorZ-gap/2, b=doorZ+gap/2;
+      const lenA=Math.abs(a), lenB=Math.abs(-chunkLength-b);
+      if(lenA>.05) box(group,.18,height,lenA,wallMat,wallSide*width/2,height/2,a/2);
+      if(lenB>.05) box(group,.18,height,lenB,wallMat,wallSide*width/2,height/2,(b-chunkLength)/2);
+    } else {
+      box(group,.18,height,chunkLength,wallMat,wallSide*width/2,height/2,-chunkLength/2);
+    }
+  }
   // Cross-wall with a broad opening, creating a sequence of connected spaces.
-  const rng=(index*9301+49297)%233280/233280;
   if(rng>.36){
     const opening=1.8;
     box(group,(width-opening)/2,height, .18,wallMat,-(width+opening)/4,height/2,-chunkLength);
@@ -140,13 +153,12 @@ function buildChunk(index){
     box(group,opening,.22,.18,wallMat,0,height-.11,-chunkLength);
   }
   // Side rooms, occasional doorways and recognizable furniture landmarks.
-  if(rng>.22){
-    const side=rng>.58?1:-1, roomW=upper?8:6.5, roomD=10;
-    const rx=side*(width/2+roomW/2-.08), rz=-chunkLength*.55;
+  if(hasSideRoom){
+    const rx=side*(width/2+roomW/2-.08);
     box(group,roomW,.16,roomD,floorMat,rx,.02,rz);
     box(group,roomW,.14,roomD,wallMat,rx,height,rz);
     // The room's inner wall has a real entrance rather than sealing the room off.
-    const doorZ=rz+roomD*.12, gap=2.25, innerX=side*(width/2);
+    const innerX=side*(width/2);
     const roomStart=rz-roomD/2, roomEnd=rz+roomD/2;
     const leftLength=(doorZ-gap/2)-roomStart;
     const rightLength=roomEnd-(doorZ+gap/2);
@@ -232,8 +244,15 @@ function animate(){
     if(keys.KeyS||keys.ArrowDown)velocity.sub(forward);
     if(keys.KeyD)velocity.add(right);
     if(keys.KeyA)velocity.sub(right);
-    if(velocity.lengthSq()>0)velocity.normalize().multiplyScalar(speed*dt);
-    camera.position.add(velocity);
+    if(velocity.lengthSq()>0){
+      velocity.normalize().multiplyScalar(speed*dt);
+      const raycaster=new THREE.Raycaster();
+      const origin=camera.position.clone();origin.y=1.0;
+      raycaster.set(origin,velocity.clone().normalize());
+      const hits=raycaster.intersectObjects(scene.children,true);
+      const wallHit=hits.find(hit=>hit.object.isMesh && hit.distance<velocity.length()+.42);
+      if(!wallHit || wallHit.distance>.38) camera.position.add(velocity);
+    }
     camera.position.y=1.65;
     camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;
   }
