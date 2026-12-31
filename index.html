@@ -86,6 +86,7 @@ const ambient=new THREE.AmbientLight(0xffffff,.25);scene.add(ambient);
 const sectionSize=24, cellSize=8, sectionMap=new Map();
 let worldDepth=0,elapsed=0,zone='MIDDLE';
 const figures=[];
+const collisionWalls=[];
 function box(parent,w,h,d,mat,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);parent.add(m);return m;}
 function zoneAt(z){if(z < -125)return 'UPPER';if(z > 125)return 'LOWER';return 'MIDDLE';}
 function zoneLook(z){const q=zoneAt(z);if(q==='LOWER'){scene.fog.color.setHex(0x333638);scene.fog.density=.022;hemi.intensity=.45;ambient.intensity=.12;}else if(q==='UPPER'){scene.fog.color.setHex(0xb9b9b3);scene.fog.density=.006;hemi.intensity=1.5;ambient.intensity=.42;}else{scene.fog.color.setHex(0x77736d);scene.fog.density=.012;hemi.intensity=1.05;ambient.intensity=.25;}scene.background.copy(scene.fog.color);zone=q;}
@@ -94,7 +95,7 @@ function hash2(x,z,k=0){let n=Math.imul(x|0,374761393)+Math.imul(z|0,668265263)+
 function rngFor(x,z){let s=hash2(x,z,91)||1;return ()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};}
 function sectionConnections(sx,sz){const rnd=rngFor(sx,sz),links=new Set(),cells=[[1,1]],seen=new Set(['1,1']);while(cells.length){const [x,z]=cells[cells.length-1],opts=[[x+1,z,'E'],[x-1,z,'W'],[x,z+1,'S'],[x,z-1,'N']].filter(([nx,nz])=>nx>=0&&nx<3&&nz>=0&&nz<3&&!seen.has(nx+','+nz));if(!opts.length){cells.pop();continue;}const [nx,nz,dir]=opts[Math.floor(rnd()*opts.length)];seen.add(nx+','+nz);cells.push([nx,nz]);links.add(x+','+z+','+dir);}for(let z=0;z<3;z++)for(let x=0;x<3;x++){if(x<2&&rnd()<.28)links.add(x+','+z+',E');if(z<2&&rnd()<.28)links.add(x+','+z+',S');}return links;}
 function hasLink(links,sx,sz,x,z,dir){if(dir==='E')return x<2?links.has(x+','+z+',E'):hash2(sx,sz,100+z)>0x99999999;if(dir==='S')return z<2?links.has(x+','+z+',S'):hash2(sx,sz,200+x)>0x99999999;if(dir==='W')return x>0?links.has((x-1)+','+z+',E'):hash2(sx-1,sz,100+z)>0x99999999;if(dir==='N')return z>0?links.has(x+','+(z-1)+',S'):hash2(sx,sz-1,200+x)>0x99999999;return false;}
-function addWall(parent,vertical,cx,cz,opening,mat,height){const span=cellSize,door=3.2;if(!opening){if(vertical)box(parent,.18,height,span,mat,cx,height/2,cz);else box(parent,span,height,.18,mat,cx,height/2,cz);return;}const side=(span-door)/2;if(vertical){box(parent,.18,height,side,mat,cx,height/2,cz-span/2+side/2);box(parent,.18,height,side,mat,cx,height/2,cz+span/2-side/2);}else{box(parent,side,height,.18,mat,cx-span/2+side/2,height/2,cz);box(parent,side,height,.18,mat,cx+span/2-side/2,height/2,cz);}}
+function addWall(parent,vertical,cx,cz,opening,mat,height){const span=cellSize,door=3.2;const add=(w,h,d,x,y,z)=>{const wall=box(parent,w,h,d,mat,x,y,z);collisionWalls.push(wall);};if(!opening){if(vertical)add(.18,height,span,cx,height/2,cz);else add(span,height,.18,cx,height/2,cz);return;}const side=(span-door)/2;if(vertical){add(.18,height,side,cx,height/2,cz-span/2+side/2);add(.18,height,side,cx,height/2,cz+span/2-side/2);}else{add(side,height,.18,cx-span/2+side/2,height/2,cz);add(side,height,.18,cx+span/2-side/2,height/2,cz);}}
 function buildSection(sx,sz){const key=sx+','+sz;if(sectionMap.has(key))return;const group=new THREE.Group();group.position.set(sx*sectionSize,0,sz*sectionSize);scene.add(group);sectionMap.set(key,group);const depth=-group.position.z, q=zoneAt(depth),lower=q==='LOWER',upper=q==='UPPER',height=upper?5.2:lower?2.65:3.3;const wallMat=lower?new THREE.MeshStandardMaterial({color:0x55595a,roughness:1}):upper?new THREE.MeshStandardMaterial({color:0xd7d7d1,roughness:1}):mats.wall;const floorMat=lower?new THREE.MeshStandardMaterial({color:0x444748,roughness:1}):upper?new THREE.MeshStandardMaterial({color:0xb8b8b2,roughness:1}):mats.floor;const links=sectionConnections(sx,sz);
 for(let z=0;z<3;z++)for(let x=0;x<3;x++){const cx=(x-1)*cellSize,cz=(z-1)*cellSize;box(group,cellSize,.18,cellSize,floorMat,cx,0,cz);box(group,cellSize,.15,cellSize,lower?wallMat:mats.ceiling,cx,height,cz);
 addWall(group,true,cx+cellSize/2,cz,hasLink(links,sx,sz,x,z,'E'),wallMat,height);
@@ -139,7 +140,7 @@ function animate(){
       for(const [ox,oz] of offsets){
         const origin=camera.position.clone().add(new THREE.Vector3(ox,1.0,oz));
         raycaster.set(origin,direction);
-        const hits=raycaster.intersectObjects(scene.children,true);
+        const hits=raycaster.intersectObjects(collisionWalls,false);
         if(hits.some(hit=>hit.object.isMesh && hit.distance<velocity.length()+.38)){
           blocked=true;break;
         }
