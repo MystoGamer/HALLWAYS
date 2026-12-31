@@ -21,7 +21,7 @@
   <h1>UNTITLED</h1>
   <p>A place that feels familiar, even when you know you've never been here.</p>
   <p><b>WASD</b> to walk · <b>Mouse</b> to look · <b>Shift</b> to move faster · <b>Esc</b> to pause</p>
-  <button id="start">ENTER</button>
+  <button id="start" onclick="document.getElementById('overlay').style.display='none'">ENTER</button>
   <p style="font-size:10px;opacity:.6">PROTOTYPE 001 · HEADPHONES RECOMMENDED</p>
 </div></div>
 <div id="hud">REC ● &nbsp; SP 00:00:00<br>LOCATION: UNKNOWN</div>
@@ -214,7 +214,7 @@ document.addEventListener('keyup',e=>keys[e.code]=false);
 function animate(){
   requestAnimationFrame(animate);
   const dt=Math.min(clock.getDelta(),.05);elapsed+=dt;
-  if(locked){
+  if(locked||started){
     const speed=keys.ShiftLeft||keys.ShiftRight?5.4:3.1;
     const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
     const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
