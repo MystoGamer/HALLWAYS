@@ -174,7 +174,8 @@ addWall(group,true,cx+cellSize/2,cz,hasLink(links,sx,sz,x,z,'E'),wallMat,height,
 addWall(group,false,cx,cz+cellSize/2,hasLink(links,sx,sz,x,z,'S'),wallMat,height,hash2(sx*3+x,sz*3+z,52)%5===0);
 if(x===0)addWall(group,true,cx-cellSize/2,cz,hasLink(links,sx,sz,x,z,'W'),wallMat,height,hash2(sx*3+x,sz*3+z,53)%5===0);
 if(z===0)addWall(group,false,cx,cz-cellSize/2,hasLink(links,sx,sz,x,z,'N'),wallMat,height,hash2(sx*3+x,sz*3+z,54)%5===0);
-addRoomDetails(group,cx,cz,height,hash2(sx*3+x,sz*3+z,61));\nif((hash2(sx*3+x,sz*3+z,33)%5)===0){const lamp=box(group,.85,.045,1.8,mats.light,cx,height-.08,cz);const light=new THREE.PointLight(lower?0xe1e2e5:0xfff3dc,lower?.42:upper?.7:.55,lower?7:12,2);light.position.set(cx,height-.2,cz);group.add(light);}
+addRoomDetails(group,cx,cz,height,hash2(sx*3+x,sz*3+z,61));
+if((hash2(sx*3+x,sz*3+z,33)%5)===0){const lamp=box(group,.85,.045,1.8,mats.light,cx,height-.08,cz);const light=new THREE.PointLight(lower?0xe1e2e5:0xfff3dc,lower?.42:upper?.7:.55,lower?7:12,2);light.position.set(cx,height-.2,cz);group.add(light);}
 }
 if(hash2(sx,sz,42)%4===0){const fx=(hash2(sx,sz,43)%3-1)*cellSize*.65,fz=(hash2(sx,sz,44)%3-1)*cellSize*.65;makeFigure(group,fx,fz,upper?.9:1,hash2(sx,sz,45)%3);}
 }
