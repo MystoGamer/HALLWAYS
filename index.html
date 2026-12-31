@@ -26,6 +26,18 @@
 </div></div>
 <div id="hud">REC ● &nbsp; SP 00:00:00<br>LOCATION: UNKNOWN</div>
 <div id="hint">WASD · MOUSE · SHIFT</div>
+<script>
+window.addEventListener('error',function(e){
+  var p=document.querySelector('#panel');
+  if(p){p.innerHTML='<h1>GAME LOAD ERROR</h1><p>The game script hit an error. Please send this message:</p><p style="color:#fff;word-break:break-word">'+String(e.message||'Unknown error')+'</p><button onclick="location.reload()">RELOAD</button>';}
+  var o=document.getElementById('overlay');if(o)o.style.display='flex';
+});
+window.addEventListener('unhandledrejection',function(e){
+  var p=document.querySelector('#panel');
+  if(p){p.innerHTML='<h1>GAME LOAD ERROR</h1><p>The game could not finish loading.</p><p style="color:#fff;word-break:break-word">'+String(e.reason&&e.reason.message||e.reason||'Unknown error')+'</p><button onclick="location.reload()">RELOAD</button>';}
+  var o=document.getElementById('overlay');if(o)o.style.display='flex';
+});
+</script>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
@@ -82,7 +94,7 @@ function makeSurfaceTexture(base,variation,repeatX,repeatY,kind='noise'){
     for(let y=0;y<1024;y+=4){ctx.fillStyle='rgba(20,20,20,.055)';ctx.fillRect(0,y,1024,1);}
     for(let x=0;x<1024;x+=5){ctx.fillStyle='rgba(255,255,255,.035)';ctx.fillRect(x,0,1,1024);}
   }
-  for(let i=0;i<65000;i++){
+  for(let i=0;i<9000;i++){
     const v=Math.floor(Math.random()*variation)-Math.floor(variation/2),alpha=Math.abs(v)/260;
     ctx.fillStyle=v<0?'rgba(0,0,0,'+alpha+')':'rgba(255,255,255,'+alpha+')';
     const x=Math.random()*1024,y=Math.random()*1024;
@@ -166,7 +178,7 @@ addRoomDetails(group,cx,cz,height,hash2(sx*3+x,sz*3+z,61));\nif((hash2(sx*3+x,sz
 }
 if(hash2(sx,sz,42)%4===0){const fx=(hash2(sx,sz,43)%3-1)*cellSize*.65,fz=(hash2(sx,sz,44)%3-1)*cellSize*.65;makeFigure(group,fx,fz,upper?.9:1,hash2(sx,sz,45)%3);}
 }
-function updateChunks(){const sx=Math.floor(camera.position.x/sectionSize),sz=Math.floor(camera.position.z/sectionSize);for(let z=sz-2;z<=sz+2;z++)for(let x=sx-2;x<=sx+2;x++)buildSection(x,z);for(const [key,g] of sectionMap){const [x,z]=key.split(',').map(Number);if(Math.abs(x-sx)>3||Math.abs(z-sz)>3){scene.remove(g);sectionMap.delete(key);}}}
+function updateChunks(){const sx=Math.floor(camera.position.x/sectionSize),sz=Math.floor(camera.position.z/sectionSize);for(let z=sz-1;z<=sz+1;z++)for(let x=sx-1;x<=sx+1;x++)buildSection(x,z);for(const [key,g] of sectionMap){const [x,z]=key.split(',').map(Number);if(Math.abs(x-sx)>2||Math.abs(z-sz)>2){scene.remove(g);sectionMap.delete(key);}}}
 let yaw=0,pitch=0,keys={};
 const velocity=new THREE.Vector3();
 let locked=false,started=false,dragLooking=false;
