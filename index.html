@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UNTITLED — liminal exploration prototype</title>
+<style>
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090909;color:#ddd;font-family:Arial,sans-serif}
+  canvas{display:block;width:100%;height:100%}
+  #overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.72);z-index:2;text-align:center}
+  #panel{max-width:520px;padding:28px 32px;border:1px solid #777;background:rgba(15,15,15,.9);box-shadow:0 0 50px #000}
+  h1{font-weight:400;letter-spacing:.28em;font-size:25px;margin:0 0 14px}
+  p{line-height:1.6;color:#aaa;font-size:14px}
+  button{margin-top:12px;background:#ddd;color:#111;border:0;padding:12px 24px;letter-spacing:.12em;cursor:pointer}
+  #hud{position:fixed;left:18px;bottom:16px;color:rgba(230,230,230,.55);font:11px monospace;letter-spacing:.12em;pointer-events:none;text-shadow:0 1px 3px #000}
+  #hint{position:fixed;right:18px;bottom:16px;color:rgba(230,230,230,.45);font:11px monospace;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="overlay"><div id="panel">
+  <h1>UNTITLED</h1>
+  <p>A place that feels familiar, even when you know you've never been here.</p>
+  <p><b>WASD</b> to walk · <b>Mouse</b> to look · <b>Shift</b> to move faster · <b>Esc</b> to pause</p>
+  <button id="start">ENTER</button>
+  <p style="font-size:10px;opacity:.6">PROTOTYPE 001 · HEADPHONES RECOMMENDED</p>
+</div></div>
+<div id="hud">REC ● &nbsp; SP 00:00:00<br>LOCATION: UNKNOWN</div>
+<div id="hint">WASD · MOUSE · SHIFT</div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x77736d);
+scene.fog = new THREE.FogExp2(0x77736d, 0.012);
+const camera = new THREE.PerspectiveCamera(74, innerWidth/innerHeight, .08, 260);
+camera.position.set(0,1.65,4);
+const renderer = new THREE.WebGLRenderer({antialias:false});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));
+renderer.setSize(innerWidth,innerHeight);
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.05;
+document.body.appendChild(renderer.domElement);
+
+// VHS-style final pass: scanlines, grain, slight colour split and occasional tracking band.
+const target = new THREE.WebGLRenderTarget(innerWidth,innerHeight,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
+const postScene=new THREE.Scene(), postCamera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+const postMat=new THREE.ShaderMaterial({
+  uniforms:{tDiffuse:{value:target.texture},time:{value:0},resolution:{value:new THREE.Vector2(innerWidth,innerHeight)}},
+  vertexShader:`varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position,1.0);}`,
+  fragmentShader:`uniform sampler2D tDiffuse; uniform float time; uniform vec2 resolution; varying vec2 vUv;
+  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+  void main(){
+    vec2 uv=vUv;
+    float band=step(.985,fract(uv.y*1.7+time*.13))*step(.45,hash(vec2(floor(time*2.0),floor(uv.y*40.0))));
+    uv.x += band*(hash(vec2(time,uv.y))*0.018-0.009);
+    float split=1.1/resolution.x;
+    vec3 col;
+    col.r=texture2D(tDiffuse,uv+vec2(split,0.)).r;
+    col.g=texture2D(tDiffuse,uv).g;
+    col.b=texture2D(tDiffuse,uv-vec2(split,0.)).b;
+    float scan=sin(uv.y*resolution.y*1.05)*.035;
+    float grain=(hash(uv*resolution+time*73.0)-.5)*.075;
+    col += grain-scan;
+    col *= 0.94+0.06*sin(time*1.7);
+    float vign= smoothstep(1.05,.22,length((uv-.5)*vec2(1.0,.82)));
+    col *= vign;
+    gl_FragColor=vec4(col,1.0);
+  }`
+});
+postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),postMat));
+
+// Lighting and reusable low-poly materials.
+const mats={
+  floor:new THREE.MeshStandardMaterial({color:0x77736a,roughness:1}),
+  wall:new THREE.MeshStandardMaterial({color:0xaaa69b,roughness:1}),
+  ceiling:new THREE.MeshStandardMaterial({color:0x77766f,roughness:1}),
+  trim:new THREE.MeshStandardMaterial({color:0x555650,roughness:1}),
+  door:new THREE.MeshStandardMaterial({color:0x5a554c,roughness:1}),
+  furniture:new THREE.MeshStandardMaterial({color:0x6d665a,roughness:1}),
+  light:new THREE.MeshBasicMaterial({color:0xffe8bd})
+};
+const hemi=new THREE.HemisphereLight(0xc9d4dc,0x34302b,1.05);scene.add(hemi);
+const ambient=new THREE.AmbientLight(0xffffff,.25);scene.add(ambient);
+
+const chunkLength=18, chunkMap=new Map();
+let nextChunk=0, worldDepth=0, elapsed=0, zone='MIDDLE';
+const figures=[];
+function box(parent,w,h,d,mat,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);parent.add(m);return m;}
+function zoneAt(z){
+  if(z < -125) return 'UPPER';
+  if(z > 125) return 'LOWER';
+  return 'MIDDLE';
+}
+function zoneLook(z){
+  const q=zoneAt(z);
+  if(q==='LOWER'){scene.fog.color.setHex(0x333638);scene.fog.density=.022;hemi.intensity=.45;ambient.intensity=.12;}
+  else if(q==='UPPER'){scene.fog.color.setHex(0xb9b9b3);scene.fog.density=.006;hemi.intensity=1.5;ambient.intensity=.42;}
+  else {scene.fog.color.setHex(0x77736d);scene.fog.density=.012;hemi.intensity=1.05;ambient.intensity=.25;}
+  scene.background.copy(scene.fog.color);
+  zone=q;
+}
+function makeFigure(parent,x,z,scale=1,variant=0){
+  const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(scale);parent.add(g);
+  const dark=new THREE.MeshStandardMaterial({color:0x17191a,roughness:1});
+  const torso=box(g,.42,.83,.22,dark,0,1.25,0);
+  const head=box(g,.28,.32,.28,dark,variant===1?.07:0,1.84,0);
+  const arm1=box(g,.13,.7,.14,dark,variant===0?-.3:-.38,1.25,0);
+  const arm2=box(g,.13,.7,.14,dark,variant===0?.3:.38,1.25,0);
+  const leg1=box(g,.16,.78,.17,dark,-.12,.43,0);
+  const leg2=box(g,.16,.78,.17,dark,.12,.43,0);
+  if(variant===0){arm1.rotation.z=-.12;arm2.rotation.z=.16;}
+  if(variant===1){g.scale.y=1.75;}
+  if(variant===2){arm1.position.x=-.48;arm2.position.x=.31;leg2.position.x=.2;}
+  figures.push({g,baseZ:z,phase:Math.random()*6.28,variant});
+  return g;
+}
+function buildChunk(index){
+  if(chunkMap.has(index))return;
+  const z=-index*chunkLength;
+  const q=zoneAt(z);
+  const group=new THREE.Group();group.position.z=z;scene.add(group);chunkMap.set(index,group);
+  const lower=q==='LOWER', upper=q==='UPPER';
+  const wallMat=lower?new THREE.MeshStandardMaterial({color:0x55595a,roughness:1}):upper?new THREE.MeshStandardMaterial({color:0xd7d7d1,roughness:1}):mats.wall;
+  const floorMat=lower?new THREE.MeshStandardMaterial({color:0x444748,roughness:1}):upper?new THREE.MeshStandardMaterial({color:0xb8b8b2,roughness:1}):mats.floor;
+  const width= (upper?8:lower?4.6:5.6);
+  const height=upper?5.2:lower?2.65:3.3;
+  box(group,width,.18,chunkLength,floorMat,0,0,-chunkLength/2);
+  box(group,width,.15,chunkLength,lower?wallMat:mats.ceiling,0,height,-chunkLength/2);
+  box(group,.18,height,chunkLength,wallMat,-width/2,height/2,-chunkLength/2);
+  box(group,.18,height,chunkLength,wallMat,width/2,height/2,-chunkLength/2);
+  // Cross-wall with a broad opening, creating a sequence of connected spaces.
+  const rng=(index*9301+49297)%233280/233280;
+  if(rng>.36){
+    const opening=1.8;
+    box(group,(width-opening)/2,height, .18,wallMat,-(width+opening)/4,height/2,-chunkLength);
+    box(group,(width-opening)/2,height, .18,wallMat,(width+opening)/4,height/2,-chunkLength);
+    box(group,opening,.22,.18,wallMat,0,height-.11,-chunkLength);
+  }
+  // Side rooms, occasional doorways and recognizable furniture landmarks.
+  if(rng>.22){
+    const side=rng>.58?1:-1, roomW=upper?8:6.5, roomD=10;
+    const rx=side*(width/2+roomW/2-.08), rz=-chunkLength*.55;
+    box(group,roomW,.16,roomD,floorMat,rx,.02,rz);
+    box(group,roomW,.14,roomD,wallMat,rx,height,rz);
+    box(group,.16,height,roomD,wallMat,rx-side*roomW/2,height/2,rz);
+    box(group,.16,height,roomD,wallMat,rx+side*roomW/2,height/2,rz);
+    box(group,roomW,height,.16,wallMat,rx,height/2,rz-roomD/2);
+    // A repeated desk/chair landmark.
+    if(index%4===1){box(group,1.5,.12,.75,mats.furniture,rx,height*.3,rz);box(group,.12,.8,.12,mats.trim,rx-.55,height*.15,rz-.2);box(group,.12,.8,.12,mats.trim,rx+.55,height*.15,rz-.2);}
+    if(index%5===2){box(group,.75,.9,.7,mats.furniture,rx+side*.8,.45,rz+1.1);}
+    // Door panel on the room's inner wall.
+    box(group,.95,2,.09,mats.door,side*(width/2+.05),1,rz+roomD*.28);
+  }
+  // Ceiling lights.
+  const lightCount=lower?1:upper?3:2;
+  for(let i=0;i<lightCount;i++){
+    const lx=(i-(lightCount-1)/2)*1.65;
+    box(group,.75,.045,2.2,mats.light,lx,height-.08,-chunkLength*.5);
+    const lamp=new THREE.PointLight(lower?0x9aa4a7:0xffe6c2,lower?.65:upper?1.1:.75,lower?8:14,2);
+    lamp.position.set(lx,height-.2,-chunkLength*.5);group.add(lamp);
+  }
+  // Figures are only placed far ahead, never close to the player.
+  if(index>3 && index%3===1){
+    const fx=(rng-.5)*width*.55;
+    makeFigure(group,fx,-chunkLength*.76,upper?.9:1,rng>.7?1:rng>.38?2:0);
+  }
+}
+function updateChunks(){
+  const center=Math.floor(-camera.position.z/chunkLength);
+  for(let i=center-2;i<=center+12;i++)buildChunk(i);
+  for(const [i,g] of chunkMap){if(i<center-5){scene.remove(g);chunkMap.delete(i);}}
+}
+let yaw=0,pitch=0,keys={};
+const velocity=new THREE.Vector3();
+let locked=false;
+const overlay=document.getElementById('overlay');
+document.getElementById('start').onclick=()=>renderer.domElement.requestPointerLock();
+document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;overlay.style.display=locked?'none':'flex';});
+document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch-=e.movementY*.0022;pitch=Math.max(-1.35,Math.min(1.35,pitch));});
+document.addEventListener('keydown',e=>{keys[e.code]=true;if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();});
+document.addEventListener('keyup',e=>keys[e.code]=false);
+function animate(){
+  requestAnimationFrame(animate);
+  const dt=Math.min(clock.getDelta(),.05);elapsed+=dt;
+  if(locked){
+    const speed=keys.ShiftLeft||keys.ShiftRight?5.4:3.1;
+    const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+    const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+    velocity.set(0,0,0);
+    if(keys.KeyW||keys.ArrowUp)velocity.add(forward);
+    if(keys.KeyS||keys.ArrowDown)velocity.sub(forward);
+    if(keys.KeyD)velocity.add(right);
+    if(keys.KeyA)velocity.sub(right);
+    if(velocity.lengthSq()>0)velocity.normalize().multiplyScalar(speed*dt);
+    camera.position.add(velocity);
+    camera.position.y=1.65;
+    camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;
+  }
+  worldDepth=-camera.position.z;zoneLook(worldDepth);updateChunks();
+  figures.forEach(f=>{
+    // Small, slow movements keep them readable only at a distance.
+    f.g.position.x += Math.sin(elapsed*.22+f.phase)*.0008;
+    f.g.position.y = Math.sin(elapsed*.7+f.phase)*.015;
+  });
+  postMat.uniforms.time.value=elapsed;
+  renderer.setRenderTarget(target);renderer.render(scene,camera);renderer.setRenderTarget(null);renderer.render(postScene,postCamera);
+  const seconds=Math.floor(elapsed), hh=String(Math.floor(seconds/3600)).padStart(2,'0'),mm=String(Math.floor(seconds/60)%60).padStart(2,'0'),ss=String(seconds%60).padStart(2,'0');
+  document.getElementById('hud').innerHTML=`REC ● &nbsp; SP ${hh}:${mm}:${ss}<br>LOCATION: ${zone} / ${Math.floor(Math.abs(worldDepth))}M`;
+}
+const clock=new THREE.Clock();
+buildChunk(0);for(let i=1;i<12;i++)buildChunk(i);
+animate();
+function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);target.setSize(innerWidth,innerHeight);postMat.uniforms.resolution.value.set(innerWidth,innerHeight);}
+addEventListener('resize',resize);
+</script>
+</body>
+</html>
