@@ -131,18 +131,20 @@ function buildChunk(index){
   const hasSideRoom=rng>.22;
   const side=rng>.58?1:-1;
   const roomW=upper?8:6.5, roomD=10, rz=-chunkLength*.55;
-  const doorZ=rz+roomD*.12, gap=2.25;
+  const doorZ=rz+roomD*.12, gap=3.0;
   box(group,width,.18,chunkLength,floorMat,0,0,-chunkLength/2);
   box(group,width,.15,chunkLength,lower?wallMat:mats.ceiling,0,height,-chunkLength/2);
   // Leave a real gap in the corridor wall where the side-room entrance connects.
   for(const wallSide of [-1,1]){
+    const wx=wallSide*width/2;
     if(hasSideRoom && wallSide===side){
-      const a=doorZ-gap/2, b=doorZ+gap/2;
-      const lenA=Math.abs(a), lenB=Math.abs(-chunkLength-b);
-      if(lenA>.05) box(group,.18,height,lenA,wallMat,wallSide*width/2,height/2,a/2);
-      if(lenB>.05) box(group,.18,height,lenB,wallMat,wallSide*width/2,height/2,(b-chunkLength)/2);
+      const openingStart=doorZ-gap/2, openingEnd=doorZ+gap/2;
+      const firstLen=Math.max(0,-openingStart);
+      const secondLen=Math.max(0,chunkLength+openingEnd);
+      if(firstLen>.01) box(group,.18,height,firstLen,wallMat,wx,height/2,-firstLen/2);
+      if(secondLen>.01) box(group,.18,height,secondLen,wallMat,wx,height/2,openingEnd-secondLen/2);
     } else {
-      box(group,.18,height,chunkLength,wallMat,wallSide*width/2,height/2,-chunkLength/2);
+      box(group,.18,height,chunkLength,wallMat,wx,height/2,-chunkLength/2);
     }
   }
   // Cross-wall with a broad opening, creating a sequence of connected spaces.
@@ -157,31 +159,23 @@ function buildChunk(index){
     const rx=side*(width/2+roomW/2-.08);
     box(group,roomW,.16,roomD,floorMat,rx,.02,rz);
     box(group,roomW,.14,roomD,wallMat,rx,height,rz);
-    // The room's inner wall has a real entrance rather than sealing the room off.
+    // The corridor wall itself is the room's inner wall; do not duplicate it.
     const innerX=side*(width/2);
-    const roomStart=rz-roomD/2, roomEnd=rz+roomD/2;
-    const leftLength=(doorZ-gap/2)-roomStart;
-    const rightLength=roomEnd-(doorZ+gap/2);
-    if(leftLength>0) box(group,.16,height,leftLength,wallMat,innerX,height/2,roomStart+leftLength/2);
-    if(rightLength>0) box(group,.16,height,rightLength,wallMat,innerX,height/2,doorZ+gap/2+rightLength/2);
-    // Side and outer walls make the space read as a real room, with a second opening beyond it.
+    const roomEnd=rz+roomD/2;
+    // Side walls and a broad opening at the far end make the room a passage.
     box(group,.16,height,roomD,wallMat,rx+side*(roomW/2),height/2,rz);
     box(group,.16,height,roomD,wallMat,rx-side*(roomW/2),height/2,rz);
-    const farGap=2.4, farX=rx+side*(roomW/2);
+    const farGap=3.0;
     box(group,(roomW-farGap)/2,height,.16,wallMat,rx-(roomW+farGap)/4,height/2,roomEnd);
     box(group,(roomW-farGap)/2,height,.16,wallMat,rx+(roomW+farGap)/4,height/2,roomEnd);
-    box(group,farGap,.22,.16,wallMat,rx,height-.11,roomEnd);
-    // Some entrances are open holes; others have a door that can be opened with E.
+    // Some entrances are open; others have a hinged door across the actual opening.
     const hasDoor=((index*17+Math.floor(rng*100))%3)!==0;
     if(hasDoor){
       const hinge=new THREE.Group();
       hinge.position.set(innerX,0,doorZ-gap/2);
       group.add(hinge);
-      const leaf=box(hinge,.10,2,gap,mats.door,side*.04,1,gap/2);
-      leaf.userData.doorLeaf=true;
+      box(hinge,.10,2,gap,mats.door,0,1,gap/2);
       doors.push({hinge,open:false,chunk:index});
-    } else {
-      box(group,.16,.18,gap,wallMat,innerX,height-.09,doorZ);
     }
     // A repeated desk/chair landmark.
     if(index%4===1){box(group,1.5,.12,.75,mats.furniture,rx,height*.3,rz);box(group,.12,.8,.12,mats.trim,rx-.55,height*.15,rz-.2);box(group,.12,.8,.12,mats.trim,rx+.55,height*.15,rz-.2);}
@@ -197,8 +191,9 @@ function buildChunk(index){
   }
   // Figures are only placed far ahead, never close to the player.
   if(index>3 && index%3===1){
-    const fx=(rng-.5)*width*.55;
-    makeFigure(group,fx,-chunkLength*.76,upper?.9:1,rng>.7?1:rng>.38?2:0);
+    const fx=(Math.random()-.5)*width*.72;
+    const fz=-chunkLength*(.48+Math.random()*.42);
+    makeFigure(group,fx,fz,upper?.9:1,Math.random()>.72?1:Math.random()>.38?2:0);
   }
 }
 function updateChunks(){
@@ -270,6 +265,14 @@ function animate(){
     const walk=Math.sin(elapsed*.72+f.phase);
     f.g.position.x = f.baseX + walk*.48;
     f.g.position.y = Math.abs(Math.sin(elapsed*1.45+f.phase))*.035;
+    // They quietly retreat whenever the player gets too close.
+    const fp=f.g.getWorldPosition(new THREE.Vector3());
+    const dx=fp.x-camera.position.x, dz=fp.z-camera.position.z;
+    const distance=Math.hypot(dx,dz);
+    if(distance<17){
+      f.g.position.z -= (17-distance)*.12;
+      f.g.position.x += (dx>=0?1:-1)*.035;
+    }
     if(f.legs){
       f.legs[0].rotation.x=Math.sin(elapsed*2.2+f.phase)*.22;
       f.legs[1].rotation.x=-Math.sin(elapsed*2.2+f.phase)*.22;
