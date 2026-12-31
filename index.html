@@ -25,7 +25,7 @@
   <p style="font-size:10px;opacity:.6">PROTOTYPE 001 · HEADPHONES RECOMMENDED</p>
 </div></div>
 <div id="hud">REC ● &nbsp; SP 00:00:00<br>LOCATION: UNKNOWN</div>
-<div id="hint">WASD · MOUSE · SHIFT</div>
+<div id="hint">WASD · MOUSE · SHIFT · E: OPEN/CLOSE DOOR</div>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
@@ -85,7 +85,7 @@ const ambient=new THREE.AmbientLight(0xffffff,.25);scene.add(ambient);
 
 const chunkLength=18, chunkMap=new Map();
 let nextChunk=0, worldDepth=0, elapsed=0, zone='MIDDLE';
-const figures=[];
+const figures=[];\nconst doors=[];\nlet doorHint='';
 function box(parent,w,h,d,mat,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);parent.add(m);return m;}
 function zoneAt(z){
   if(z < -125) return 'UPPER';
@@ -143,14 +143,27 @@ function buildChunk(index){
     const rx=side*(width/2+roomW/2-.08), rz=-chunkLength*.55;
     box(group,roomW,.16,roomD,floorMat,rx,.02,rz);
     box(group,roomW,.14,roomD,wallMat,rx,height,rz);
-    box(group,.16,height,roomD,wallMat,rx-side*roomW/2,height/2,rz);
-    box(group,.16,height,roomD,wallMat,rx+side*roomW/2,height/2,rz);
+    // The room's inner wall has a real entrance rather than sealing the room off.
+    const doorZ=rz+roomD*.28, gap=1.55, innerX=side*(width/2);
+    const wallSpan=roomD-gap;
+    box(group,.16,height,wallSpan/2,wallMat,innerX,height/2,rz-roomD/2+wallSpan/4);
+    box(group,.16,height,wallSpan/2,wallMat,innerX,height/2,doorZ+gap/2+wallSpan/4);
     box(group,roomW,height,.16,wallMat,rx,height/2,rz-roomD/2);
+    // Some entrances are open holes; others have a door that can be opened with E.
+    const hasDoor=((index*17+Math.floor(rng*100))%3)!==0;
+    if(hasDoor){
+      const hinge=new THREE.Group();
+      hinge.position.set(innerX,0,doorZ-gap/2);
+      group.add(hinge);
+      const leaf=box(hinge,.10,2,gap,mats.door,side*.04,1,gap/2);
+      leaf.userData.doorLeaf=true;
+      doors.push({hinge,open:false,chunk:index});
+    } else {
+      box(group,.16,.18,gap,wallMat,innerX,height-.09,doorZ);
+    }
     // A repeated desk/chair landmark.
     if(index%4===1){box(group,1.5,.12,.75,mats.furniture,rx,height*.3,rz);box(group,.12,.8,.12,mats.trim,rx-.55,height*.15,rz-.2);box(group,.12,.8,.12,mats.trim,rx+.55,height*.15,rz-.2);}
     if(index%5===2){box(group,.75,.9,.7,mats.furniture,rx+side*.8,.45,rz+1.1);}
-    // Door panel on the room's inner wall.
-    box(group,.95,2,.09,mats.door,side*(width/2+.05),1,rz+roomD*.28);
   }
   // Ceiling lights.
   const lightCount=lower?1:upper?3:2;
@@ -174,11 +187,28 @@ function updateChunks(){
 let yaw=0,pitch=0,keys={};
 const velocity=new THREE.Vector3();
 let locked=false;
+function toggleNearbyDoor(){
+  let nearest=null, best=3.2;
+  for(const d of doors){
+    if(!d.hinge.parent) continue;
+    const p=d.hinge.getWorldPosition(new THREE.Vector3());
+    const dist=p.distanceTo(camera.position);
+    if(dist<best){best=dist;nearest=d;}
+  }
+  if(nearest){
+    nearest.open=!nearest.open;
+    nearest.target=nearest.open?-Math.PI/2:0;
+  }
+}
 const overlay=document.getElementById('overlay');
 document.getElementById('start').onclick=()=>renderer.domElement.requestPointerLock();
 document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;overlay.style.display=locked?'none':'flex';});
 document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=e.movementX*.0022;pitch-=e.movementY*.0022;pitch=Math.max(-1.35,Math.min(1.35,pitch));});
-document.addEventListener('keydown',e=>{keys[e.code]=true;if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();});
+document.addEventListener('keydown',e=>{
+  if(e.code==='KeyE' && !e.repeat) toggleNearbyDoor();
+  keys[e.code]=true;
+  if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();
+});
 document.addEventListener('keyup',e=>keys[e.code]=false);
 function animate(){
   requestAnimationFrame(animate);
@@ -198,6 +228,14 @@ function animate(){
     camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;
   }
   worldDepth=-camera.position.z;zoneLook(worldDepth);updateChunks();
+  doors.forEach(d=>{
+    if(d.target!==undefined){
+      const diff=d.target-d.hinge.rotation.y;
+      d.hinge.rotation.y += Math.sign(diff)*Math.min(Math.abs(diff),dt*2.8);
+    }
+  });
+  // Discard door references belonging to chunks that have streamed out.
+  for(let i=doors.length-1;i>=0;i--) if(!doors[i].hinge.parent) doors.splice(i,1);
   figures.forEach(f=>{
     // Small, slow movements keep them readable only at a distance.
     f.g.position.x += Math.sin(elapsed*.22+f.phase)*.0008;
