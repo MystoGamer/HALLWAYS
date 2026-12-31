@@ -169,11 +169,43 @@ if(hash2(sx,sz,42)%4===0){const fx=(hash2(sx,sz,43)%3-1)*cellSize*.65,fz=(hash2(
 function updateChunks(){const sx=Math.floor(camera.position.x/sectionSize),sz=Math.floor(camera.position.z/sectionSize);for(let z=sz-2;z<=sz+2;z++)for(let x=sx-2;x<=sx+2;x++)buildSection(x,z);for(const [key,g] of sectionMap){const [x,z]=key.split(',').map(Number);if(Math.abs(x-sx)>3||Math.abs(z-sz)>3){scene.remove(g);sectionMap.delete(key);}}}
 let yaw=0,pitch=0,keys={};
 const velocity=new THREE.Vector3();
-let locked=false;
+let locked=false,started=false,dragLooking=false;
 const overlay=document.getElementById('overlay');
-document.getElementById('start').onclick=()=>renderer.domElement.requestPointerLock();
-document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;overlay.style.display=locked?'none':'flex';});
-document.addEventListener('mousemove',e=>{if(!locked)return;yaw-=(e.movementX||e.webkitMovementX||0)*.0032;pitch-=(e.movementY||e.webkitMovementY||0)*.0032;pitch=Math.max(-1.35,Math.min(1.35,pitch));});
+const startButton=document.getElementById('start');
+function requestGamePointerLock(){
+  if(!renderer.domElement.requestPointerLock)return;
+  try{
+    const result=renderer.domElement.requestPointerLock();
+    if(result&&typeof result.catch==='function')result.catch(()=>{});
+  }catch(error){}
+}
+startButton.addEventListener('click',()=>{
+  started=true;
+  overlay.style.display='none';
+  requestGamePointerLock();
+});
+renderer.domElement.addEventListener('click',()=>{
+  if(started&&!locked)requestGamePointerLock();
+});
+document.addEventListener('pointerlockchange',()=>{
+  locked=document.pointerLockElement===renderer.domElement;
+  if(locked){overlay.style.display='none';dragLooking=false;}
+  else if(started){overlay.style.display='none';}
+});
+document.addEventListener('pointerlockerror',()=>{
+  if(started)overlay.style.display='none';
+});
+document.addEventListener('mousedown',()=>{if(started&&!locked)dragLooking=true;});
+document.addEventListener('mouseup',()=>{dragLooking=false;});
+document.addEventListener('mousemove',e=>{
+  if(!started)return;
+  if(!locked&&!dragLooking)return;
+  const dx=e.movementX||e.webkitMovementX||0;
+  const dy=e.movementY||e.webkitMovementY||0;
+  yaw-=dx*.0032;
+  pitch-=dy*.0032;
+  pitch=Math.max(-1.35,Math.min(1.35,pitch));
+});
 document.addEventListener('keydown',e=>{
   keys[e.code]=true;
   if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();
