@@ -114,7 +114,7 @@ function makeFigure(parent,x,z,scale=1,variant=0){
   if(variant===0){arm1.rotation.z=-.12;arm2.rotation.z=.16;}
   if(variant===1){g.scale.y=1.75;}
   if(variant===2){arm1.position.x=-.48;arm2.position.x=.31;leg2.position.x=.2;}
-  figures.push({g,baseZ:z,baseX:x,phase:Math.random()*6.28,variant,legs:[leg1,leg2],arms:[arm1,arm2]});
+  figures.push({g,baseZ:z,baseX:x,phase:Math.random()*6.28,variant,legs:[leg1,leg2],arms:[arm1,arm2],vanished:false});
   return g;
 }
 function buildChunk(index){
@@ -162,9 +162,9 @@ function buildChunk(index){
     // The corridor wall itself is the room's inner wall; do not duplicate it.
     const innerX=side*(width/2);
     const roomEnd=rz+roomD/2;
-    // Side walls and a broad opening at the far end make the room a passage.
+    // Only the OUTER side wall is needed. The inner edge is already the
+    // corridor wall, and adding another wall there seals the doorway shut.
     box(group,.16,height,roomD,wallMat,rx+side*(roomW/2),height/2,rz);
-    box(group,.16,height,roomD,wallMat,rx-side*(roomW/2),height/2,rz);
     const farGap=3.0;
     box(group,(roomW-farGap)/2,height,.16,wallMat,rx-(roomW+farGap)/4,height/2,roomEnd);
     box(group,(roomW-farGap)/2,height,.16,wallMat,rx+(roomW+farGap)/4,height/2,roomEnd);
@@ -272,19 +272,21 @@ function animate(){
     const walk=Math.sin(elapsed*.72+f.phase);
     f.g.position.x = f.baseX + walk*.48;
     f.g.position.y = Math.abs(Math.sin(elapsed*1.45+f.phase))*.035;
-    // They quietly retreat whenever the player gets too close.
-    const fp=f.g.getWorldPosition(new THREE.Vector3());
-    const dx=fp.x-camera.position.x, dz=fp.z-camera.position.z;
-    const distance=Math.hypot(dx,dz);
-    if(distance<17){
-      f.g.position.z -= (17-distance)*.12;
-      f.g.position.x += (dx>=0?1:-1)*.035;
+    // Once the player gets within range, the figure vanishes instead of
+    // endlessly retreating. It stays gone for the rest of this encounter.
+    if(!f.vanished){
+      const fp=f.g.getWorldPosition(new THREE.Vector3());
+      const distance=Math.hypot(fp.x-camera.position.x,fp.z-camera.position.z);
+      if(distance<22){
+        f.vanished=true;
+        f.g.visible=false;
+      }
     }
-    if(f.legs){
+    if(f.legs && !f.vanished){
       f.legs[0].rotation.x=Math.sin(elapsed*2.2+f.phase)*.22;
       f.legs[1].rotation.x=-Math.sin(elapsed*2.2+f.phase)*.22;
     }
-    if(f.arms){
+    if(f.arms && !f.vanished){
       f.arms[0].rotation.x=-Math.sin(elapsed*2.2+f.phase)*.14;
       f.arms[1].rotation.x=Math.sin(elapsed*2.2+f.phase)*.14;
     }
