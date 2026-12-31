@@ -152,7 +152,13 @@ function buildChunk(index){
     const rightLength=roomEnd-(doorZ+gap/2);
     if(leftLength>0) box(group,.16,height,leftLength,wallMat,innerX,height/2,roomStart+leftLength/2);
     if(rightLength>0) box(group,.16,height,rightLength,wallMat,innerX,height/2,doorZ+gap/2+rightLength/2);
-    box(group,roomW,height,.16,wallMat,rx,height/2,roomStart);
+    // Side and outer walls make the space read as a real room, with a second opening beyond it.
+    box(group,.16,height,roomD,wallMat,rx+side*(roomW/2),height/2,rz);
+    box(group,.16,height,roomD,wallMat,rx-side*(roomW/2),height/2,rz);
+    const farGap=2.4, farX=rx+side*(roomW/2);
+    box(group,(roomW-farGap)/2,height,.16,wallMat,rx-(roomW+farGap)/4,height/2,roomEnd);
+    box(group,(roomW-farGap)/2,height,.16,wallMat,rx+(roomW+farGap)/4,height/2,roomEnd);
+    box(group,farGap,.22,.16,wallMat,rx,height-.11,roomEnd);
     // Some entrances are open holes; others have a door that can be opened with E.
     const hasDoor=((index*17+Math.floor(rng*100))%3)!==0;
     if(hasDoor){
