@@ -102,7 +102,7 @@ function zoneLook(z){
 }
 function makeFigure(parent,x,z,scale=1,variant=0){
   const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(scale);parent.add(g);
-  const dark=new THREE.MeshStandardMaterial({color:0x17191a,roughness:1});
+  const dark=new THREE.MeshStandardMaterial({color:0x17191a,roughness:1,transparent:true,opacity:1,depthWrite:false});
   const torso=box(g,.42,.83,.22,dark,0,1.25,0);
   const head=box(g,.28,.32,.28,dark,variant===1?.07:0,1.84,0);
   const arm1=box(g,.13,.7,.14,dark,variant===0?-.3:-.38,1.25,0);
@@ -112,7 +112,7 @@ function makeFigure(parent,x,z,scale=1,variant=0){
   if(variant===0){arm1.rotation.z=-.12;arm2.rotation.z=.16;}
   if(variant===1){g.scale.y=1.75;}
   if(variant===2){arm1.position.x=-.48;arm2.position.x=.31;leg2.position.x=.2;}
-  figures.push({g,baseZ:z,baseX:x,phase:Math.random()*6.28,variant,legs:[leg1,leg2],arms:[arm1,arm2],vanished:false});
+  figures.push({g,material:dark,baseX:x,phase:Math.random()*6.28,legs:[leg1,leg2],arms:[arm1,arm2]});
   return g;
 }
 function buildChunk(index){
@@ -123,53 +123,28 @@ function buildChunk(index){
   const lower=q==='LOWER', upper=q==='UPPER';
   const wallMat=lower?new THREE.MeshStandardMaterial({color:0x55595a,roughness:1}):upper?new THREE.MeshStandardMaterial({color:0xd7d7d1,roughness:1}):mats.wall;
   const floorMat=lower?new THREE.MeshStandardMaterial({color:0x444748,roughness:1}):upper?new THREE.MeshStandardMaterial({color:0xb8b8b2,roughness:1}):mats.floor;
-  const width= (upper?8:lower?4.6:5.6);
+  const width=upper?8:lower?4.6:5.6;
   const height=upper?5.2:lower?2.65:3.3;
-  const rng=(index*9301+49297)%233280/233280;
-  const hasSideRoom=rng>.22;
-  const side=rng>.58?1:-1;
-  const roomW=upper?8:6.5, roomD=10, rz=-chunkLength*.55;
-  const doorZ=rz+roomD*.12, gap=3.4;
+  const branchZ=-chunkLength*.55, branchWidth=3.6;
+  const hasLeft=index%3!==1, hasRight=index%3!==0;
   box(group,width,.18,chunkLength,floorMat,0,0,-chunkLength/2);
   box(group,width,.15,chunkLength,lower?wallMat:mats.ceiling,0,height,-chunkLength/2);
-  // Leave a real gap in the corridor wall where the side-room entrance connects.
-  for(const wallSide of [-1,1]){
-    const wx=wallSide*width/2;
-    if(hasSideRoom && wallSide===side){
-      const openingStart=doorZ-gap/2, openingEnd=doorZ+gap/2;
-      const firstLen=Math.max(0,-openingStart);
-      const secondLen=Math.max(0,chunkLength+openingEnd);
-      if(firstLen>.01) box(group,.18,height,firstLen,wallMat,wx,height/2,-firstLen/2);
-      if(secondLen>.01) box(group,.18,height,secondLen,wallMat,wx,height/2,openingEnd-secondLen/2);
-    } else {
-      box(group,.18,height,chunkLength,wallMat,wx,height/2,-chunkLength/2);
-    }
+  for(const side of [-1,1]){
+    const hasBranch=side<0?hasLeft:hasRight, wallX=side*width/2;
+    if(hasBranch){
+      const start=branchZ-branchWidth/2, end=branchZ+branchWidth/2;
+      const lenA=Math.max(0,-start), lenB=Math.max(0,chunkLength+end);
+      if(lenA>.01)box(group,.18,height,lenA,wallMat,wallX,height/2,-lenA/2);
+      if(lenB>.01)box(group,.18,height,lenB,wallMat,wallX,height/2,end-lenB/2);
+      const reach=9, cx=side*(width/2+reach/2);
+      box(group,reach,.18,branchWidth,floorMat,cx,.02,branchZ);
+      box(group,reach,.15,branchWidth,lower?wallMat:mats.ceiling,cx,height,branchZ);
+      box(group,.18,height,branchWidth,wallMat,side*(width/2+reach),height/2,branchZ);
+      box(group,reach,height,.16,wallMat,cx,height/2,branchZ-branchWidth/2);
+      box(group,reach,height,.16,wallMat,cx,height/2,branchZ+branchWidth/2);
+    }else box(group,.18,height,chunkLength,wallMat,wallX,height/2,-chunkLength/2);
   }
-  // Cross-wall with a broad opening, creating a sequence of connected spaces.
-  if(rng>.36){
-    const opening=1.8;
-    box(group,(width-opening)/2,height, .18,wallMat,-(width+opening)/4,height/2,-chunkLength);
-    box(group,(width-opening)/2,height, .18,wallMat,(width+opening)/4,height/2,-chunkLength);
-    box(group,opening,.22,.18,wallMat,0,height-.11,-chunkLength);
-  }
-  // Side rooms with a completely open rectangular entrance and no door panel.
-  if(hasSideRoom){
-    const rx=side*(width/2+roomW/2-.08);
-    box(group,roomW,.16,roomD,floorMat,rx,.02,rz);
-    box(group,roomW,.14,roomD,wallMat,rx,height,rz);
-    // The corridor wall itself is the room's inner wall; do not duplicate it.
-    const roomEnd=rz+roomD/2;
-    // Only the OUTER side wall is needed. The inner edge is already the
-    // corridor wall, and adding another wall there seals the doorway shut.
-    box(group,.16,height,roomD,wallMat,rx+side*(roomW/2),height/2,rz);
-    const farGap=3.0;
-    box(group,(roomW-farGap)/2,height,.16,wallMat,rx-(roomW+farGap)/4,height/2,roomEnd);
-    box(group,(roomW-farGap)/2,height,.16,wallMat,rx+(roomW+farGap)/4,height/2,roomEnd);
-    // A repeated desk/chair landmark.
-    if(index%4===1){box(group,1.5,.12,.75,mats.furniture,rx,height*.3,rz);box(group,.12,.8,.12,mats.trim,rx-.55,height*.15,rz-.2);box(group,.12,.8,.12,mats.trim,rx+.55,height*.15,rz-.2);}
-    if(index%5===2){box(group,.75,.9,.7,mats.furniture,rx+side*.8,.45,rz+1.1);}
-  }
-  // Ceiling lights.
+  if(index%3===2)box(group,width+3.5,.18,4.2,floorMat,0,.025,branchZ);
   const lightCount=lower?1:upper?3:2;
   for(let i=0;i<lightCount;i++){
     const lx=(i-(lightCount-1)/2)*1.65;
@@ -177,10 +152,8 @@ function buildChunk(index){
     const lamp=new THREE.PointLight(lower?0x9aa4a7:0xffe6c2,lower?.65:upper?1.1:.75,lower?8:14,2);
     lamp.position.set(lx,height-.2,-chunkLength*.5);group.add(lamp);
   }
-  // Figures are only placed far ahead, never close to the player.
-  if(index>3 && index%3===1){
-    const fx=(Math.random()-.5)*width*.72;
-    const fz=-chunkLength*(.48+Math.random()*.42);
+  if(index>3&&index%3===1){
+    const fx=(Math.random()-.5)*width*.72, fz=-chunkLength*(.48+Math.random()*.42);
     makeFigure(group,fx,fz,upper?.9:1,Math.random()>.72?1:Math.random()>.38?2:0);
   }
 }
@@ -234,28 +207,16 @@ function animate(){
   }
   worldDepth=-camera.position.z;zoneLook(worldDepth);updateChunks();
   figures.forEach(f=>{
-    // Distant figures pace slowly from side to side and subtly shift their limbs.
     const walk=Math.sin(elapsed*.72+f.phase);
-    f.g.position.x = f.baseX + walk*.48;
-    f.g.position.y = Math.abs(Math.sin(elapsed*1.45+f.phase))*.035;
-    // Once the player gets within range, the figure vanishes instead of
-    // endlessly retreating. It stays gone for the rest of this encounter.
-    if(!f.vanished){
-      const fp=f.g.getWorldPosition(new THREE.Vector3());
-      const distance=Math.hypot(fp.x-camera.position.x,fp.z-camera.position.z);
-      if(distance<22){
-        f.vanished=true;
-        f.g.visible=false;
-      }
-    }
-    if(f.legs && !f.vanished){
-      f.legs[0].rotation.x=Math.sin(elapsed*2.2+f.phase)*.22;
-      f.legs[1].rotation.x=-Math.sin(elapsed*2.2+f.phase)*.22;
-    }
-    if(f.arms && !f.vanished){
-      f.arms[0].rotation.x=-Math.sin(elapsed*2.2+f.phase)*.14;
-      f.arms[1].rotation.x=Math.sin(elapsed*2.2+f.phase)*.14;
-    }
+    f.g.position.x=f.baseX+walk*.32;
+    f.g.position.y=Math.abs(Math.sin(elapsed*1.45+f.phase))*.025;
+    const fp=f.g.getWorldPosition(new THREE.Vector3());
+    const distance=Math.hypot(fp.x-camera.position.x,fp.z-camera.position.z);
+    f.material.opacity=THREE.MathUtils.clamp((distance-7)/25,0.015,0.72);
+    f.legs[0].rotation.x=Math.sin(elapsed*2.2+f.phase)*.18;
+    f.legs[1].rotation.x=-Math.sin(elapsed*2.2+f.phase)*.18;
+    f.arms[0].rotation.x=-Math.sin(elapsed*2.2+f.phase)*.12;
+    f.arms[1].rotation.x=Math.sin(elapsed*2.2+f.phase)*.12;
   });
   postMat.uniforms.time.value=elapsed;
   renderer.setRenderTarget(target);renderer.render(scene,camera);renderer.setRenderTarget(null);renderer.render(postScene,postCamera);
