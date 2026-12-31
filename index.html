@@ -83,89 +83,29 @@ const mats={
 const hemi=new THREE.HemisphereLight(0xc9d4dc,0x34302b,1.05);scene.add(hemi);
 const ambient=new THREE.AmbientLight(0xffffff,.25);scene.add(ambient);
 
-const chunkLength=18, chunkMap=new Map();
-let nextChunk=0, worldDepth=0, elapsed=0, zone='MIDDLE';
+const sectionSize=24, cellSize=8, sectionMap=new Map();
+let worldDepth=0,elapsed=0,zone='MIDDLE';
 const figures=[];
 function box(parent,w,h,d,mat,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);parent.add(m);return m;}
-function zoneAt(z){
-  if(z < -125) return 'UPPER';
-  if(z > 125) return 'LOWER';
-  return 'MIDDLE';
+function zoneAt(z){if(z < -125)return 'UPPER';if(z > 125)return 'LOWER';return 'MIDDLE';}
+function zoneLook(z){const q=zoneAt(z);if(q==='LOWER'){scene.fog.color.setHex(0x333638);scene.fog.density=.022;hemi.intensity=.45;ambient.intensity=.12;}else if(q==='UPPER'){scene.fog.color.setHex(0xb9b9b3);scene.fog.density=.006;hemi.intensity=1.5;ambient.intensity=.42;}else{scene.fog.color.setHex(0x77736d);scene.fog.density=.012;hemi.intensity=1.05;ambient.intensity=.25;}scene.background.copy(scene.fog.color);zone=q;}
+function makeFigure(parent,x,z,scale=1,variant=0){const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(scale);parent.add(g);const dark=new THREE.MeshStandardMaterial({color:0x17191a,roughness:1,transparent:true,opacity:1,depthWrite:false});box(g,.42,.83,.22,dark,0,1.25,0);box(g,.28,.32,.28,dark,variant===1?.07:0,1.84,0);const arm1=box(g,.13,.7,.14,dark,variant===0?-.3:-.38,1.25,0),arm2=box(g,.13,.7,.14,dark,variant===0?.3:.38,1.25,0),leg1=box(g,.16,.78,.17,dark,-.12,.43,0),leg2=box(g,.16,.78,.17,dark,.12,.43,0);if(variant===0){arm1.rotation.z=-.12;arm2.rotation.z=.16;}if(variant===1)g.scale.y=1.75;if(variant===2){arm1.position.x=-.48;arm2.position.x=.31;leg2.position.x=.2;}figures.push({g,material:dark,baseX:x,phase:Math.random()*6.28,legs:[leg1,leg2],arms:[arm1,arm2]});}
+function hash2(x,z,k=0){let n=Math.imul(x|0,374761393)+Math.imul(z|0,668265263)+Math.imul(k|0,1442695041);n=Math.imul(n^(n>>>13),1274126177);return (n^(n>>>16))>>>0;}
+function rngFor(x,z){let s=hash2(x,z,91)||1;return ()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};}
+function sectionConnections(sx,sz){const rnd=rngFor(sx,sz),links=new Set(),cells=[[1,1]],seen=new Set(['1,1']);while(cells.length){const [x,z]=cells[cells.length-1],opts=[[x+1,z,'E'],[x-1,z,'W'],[x,z+1,'S'],[x,z-1,'N']].filter(([nx,nz])=>nx>=0&&nx<3&&nz>=0&&nz<3&&!seen.has(nx+','+nz));if(!opts.length){cells.pop();continue;}const [nx,nz,dir]=opts[Math.floor(rnd()*opts.length)];seen.add(nx+','+nz);cells.push([nx,nz]);links.add(x+','+z+','+dir);}for(let z=0;z<3;z++)for(let x=0;x<3;x++){if(x<2&&rnd()<.28)links.add(x+','+z+',E');if(z<2&&rnd()<.28)links.add(x+','+z+',S');}return links;}
+function hasLink(links,x,z,dir){if(dir==='E')return links.has(x+','+z+',E');if(dir==='S')return links.has(x+','+z+',S');if(dir==='W')return x>0?links.has((x-1)+','+z+',E'):hash2(0,Math.floor(z),700+x)>0x60000000;if(dir==='N')return z>0?links.has(x+','+(z-1)+',S'):hash2(Math.floor(x),0,800+z)>0x60000000;return false;}
+function addWall(parent,vertical,cx,cz,opening,mat,height){const span=cellSize,door=3.2;if(!opening){if(vertical)box(parent,.18,height,span,mat,cx,height/2,cz);else box(parent,span,height,.18,mat,cx,height/2,cz);return;}const side=(span-door)/2;if(vertical){box(parent,.18,height,side,mat,cx,height/2,cz-span/2+side/2);box(parent,.18,height,side,mat,cx,height/2,cz+span/2-side/2);}else{box(parent,side,height,.18,mat,cx-span/2+side/2,height/2,cz);box(parent,side,height,.18,mat,cx+span/2-side/2,height/2,cz);}}
+function buildSection(sx,sz){const key=sx+','+sz;if(sectionMap.has(key))return;const group=new THREE.Group();group.position.set(sx*sectionSize,0,sz*sectionSize);scene.add(group);sectionMap.set(key,group);const depth=-group.position.z, q=zoneAt(depth),lower=q==='LOWER',upper=q==='UPPER',height=upper?5.2:lower?2.65:3.3;const wallMat=lower?new THREE.MeshStandardMaterial({color:0x55595a,roughness:1}):upper?new THREE.MeshStandardMaterial({color:0xd7d7d1,roughness:1}):mats.wall;const floorMat=lower?new THREE.MeshStandardMaterial({color:0x444748,roughness:1}):upper?new THREE.MeshStandardMaterial({color:0xb8b8b2,roughness:1}):mats.floor;const links=sectionConnections(sx,sz);
+for(let z=0;z<3;z++)for(let x=0;x<3;x++){const cx=(x-1)*cellSize,cz=(z-1)*cellSize;box(group,cellSize,.18,cellSize,floorMat,cx,0,cz);box(group,cellSize,.15,cellSize,lower?wallMat:mats.ceiling,cx,height,cz);
+addWall(group,true,cx+cellSize/2,cz,hasLink(links,x,z,'E'),wallMat,height);
+addWall(group,false,cx,cz+cellSize/2,hasLink(links,x,z,'S'),wallMat,height);
+if(x===0)addWall(group,true,cx-cellSize/2,cz,hasLink(links,x,z,'W'),wallMat,height);
+if(z===0)addWall(group,false,cx,cz-cellSize/2,hasLink(links,x,z,'N'),wallMat,height);
+if((hash2(sx*3+x,sz*3+z,33)%5)===0){const lamp=box(group,.85,.045,1.8,mats.light,cx,height-.08,cz);const light=new THREE.PointLight(lower?0x9aa4a7:0xffe6c2,lower?.55:upper?1:.7,lower?7:12,2);light.position.set(cx,height-.2,cz);group.add(light);}
 }
-function zoneLook(z){
-  const q=zoneAt(z);
-  if(q==='LOWER'){scene.fog.color.setHex(0x333638);scene.fog.density=.022;hemi.intensity=.45;ambient.intensity=.12;}
-  else if(q==='UPPER'){scene.fog.color.setHex(0xb9b9b3);scene.fog.density=.006;hemi.intensity=1.5;ambient.intensity=.42;}
-  else {scene.fog.color.setHex(0x77736d);scene.fog.density=.012;hemi.intensity=1.05;ambient.intensity=.25;}
-  scene.background.copy(scene.fog.color);
-  zone=q;
+if(hash2(sx,sz,42)%4===0){const fx=(hash2(sx,sz,43)%3-1)*cellSize*.65,fz=(hash2(sx,sz,44)%3-1)*cellSize*.65;makeFigure(group,fx,fz,upper?.9:1,hash2(sx,sz,45)%3);}
 }
-function makeFigure(parent,x,z,scale=1,variant=0){
-  const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(scale);parent.add(g);
-  const dark=new THREE.MeshStandardMaterial({color:0x17191a,roughness:1,transparent:true,opacity:1,depthWrite:false});
-  const torso=box(g,.42,.83,.22,dark,0,1.25,0);
-  const head=box(g,.28,.32,.28,dark,variant===1?.07:0,1.84,0);
-  const arm1=box(g,.13,.7,.14,dark,variant===0?-.3:-.38,1.25,0);
-  const arm2=box(g,.13,.7,.14,dark,variant===0?.3:.38,1.25,0);
-  const leg1=box(g,.16,.78,.17,dark,-.12,.43,0);
-  const leg2=box(g,.16,.78,.17,dark,.12,.43,0);
-  if(variant===0){arm1.rotation.z=-.12;arm2.rotation.z=.16;}
-  if(variant===1){g.scale.y=1.75;}
-  if(variant===2){arm1.position.x=-.48;arm2.position.x=.31;leg2.position.x=.2;}
-  figures.push({g,material:dark,baseX:x,phase:Math.random()*6.28,legs:[leg1,leg2],arms:[arm1,arm2]});
-  return g;
-}
-function buildChunk(index){
-  if(chunkMap.has(index))return;
-  const z=-index*chunkLength;
-  const q=zoneAt(z);
-  const group=new THREE.Group();group.position.z=z;scene.add(group);chunkMap.set(index,group);
-  const lower=q==='LOWER', upper=q==='UPPER';
-  const wallMat=lower?new THREE.MeshStandardMaterial({color:0x55595a,roughness:1}):upper?new THREE.MeshStandardMaterial({color:0xd7d7d1,roughness:1}):mats.wall;
-  const floorMat=lower?new THREE.MeshStandardMaterial({color:0x444748,roughness:1}):upper?new THREE.MeshStandardMaterial({color:0xb8b8b2,roughness:1}):mats.floor;
-  const width=upper?8:lower?4.6:5.6;
-  const height=upper?5.2:lower?2.65:3.3;
-  const branchZ=-chunkLength*.55, branchWidth=4.2;
-  // Every other segment becomes a real cross-intersection: both side walls
-  // open into a continuous perpendicular corridor that can be walked across.
-  const hasCross=index%2===1;
-  box(group,width,.18,chunkLength,floorMat,0,0,-chunkLength/2);
-  box(group,width,.15,chunkLength,lower?wallMat:mats.ceiling,0,height,-chunkLength/2);
-  for(const side of [-1,1]){
-    const wallX=side*width/2;
-    if(hasCross){
-      const start=branchZ-branchWidth/2, end=branchZ+branchWidth/2;
-      const lenA=Math.max(0,-start), lenB=Math.max(0,chunkLength+end);
-      if(lenA>.01)box(group,.18,height,lenA,wallMat,wallX,height/2,-lenA/2);
-      if(lenB>.01)box(group,.18,height,lenB,wallMat,wallX,height/2,end-lenB/2);
-    }else{
-      box(group,.18,height,chunkLength,wallMat,wallX,height/2,-chunkLength/2);
-    }
-  }
-  if(hasCross){
-    const crossLength=30, crossCenter=0;
-    box(group,crossLength,.18,branchWidth,floorMat,crossCenter,.02,branchZ);
-    box(group,crossLength,.15,branchWidth,lower?wallMat:mats.ceiling,crossCenter,height,branchZ);
-    box(group,crossLength,height,.16,wallMat,crossCenter,height/2,branchZ-branchWidth/2);
-    box(group,crossLength,height,.16,wallMat,crossCenter,height/2,branchZ+branchWidth/2);
-  }
-  const lightCount=lower?1:upper?3:2;
-  for(let i=0;i<lightCount;i++){
-    const lx=(i-(lightCount-1)/2)*1.65;
-    box(group,.75,.045,2.2,mats.light,lx,height-.08,-chunkLength*.5);
-    const lamp=new THREE.PointLight(lower?0x9aa4a7:0xffe6c2,lower?.65:upper?1.1:.75,lower?8:14,2);
-    lamp.position.set(lx,height-.2,-chunkLength*.5);group.add(lamp);
-  }
-  if(index>3&&index%3===1){
-    const fx=(Math.random()-.5)*width*.72, fz=-chunkLength*(.48+Math.random()*.42);
-    makeFigure(group,fx,fz,upper?.9:1,Math.random()>.72?1:Math.random()>.38?2:0);
-  }
-}
-function updateChunks(){
-  const center=Math.floor(-camera.position.z/chunkLength);
-  for(let i=center-2;i<=center+12;i++)buildChunk(i);
-  for(const [i,g] of chunkMap){if(i<center-5){scene.remove(g);chunkMap.delete(i);}}
-}
+function updateChunks(){const sx=Math.floor(camera.position.x/sectionSize),sz=Math.floor(camera.position.z/sectionSize);for(let z=sz-2;z<=sz+2;z++)for(let x=sx-2;x<=sx+2;x++)buildSection(x,z);for(const [key,g] of sectionMap){const [x,z]=key.split(',').map(Number);if(Math.abs(x-sx)>3||Math.abs(z-sz)>3){scene.remove(g);sectionMap.delete(key);}}}
 let yaw=0,pitch=0,keys={};
 const velocity=new THREE.Vector3();
 let locked=false;
@@ -228,7 +168,7 @@ function animate(){
   document.getElementById('hud').innerHTML=`REC ● &nbsp; SP ${hh}:${mm}:${ss}<br>LOCATION: ${zone} / ${Math.floor(Math.abs(worldDepth))}M`;
 }
 const clock=new THREE.Clock();
-buildChunk(0);for(let i=1;i<12;i++)buildChunk(i);
+updateChunks();
 animate();
 function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);target.setSize(innerWidth,innerHeight);postMat.uniforms.resolution.value.set(innerWidth,innerHeight);}
 addEventListener('resize',resize);
